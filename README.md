@@ -44,6 +44,22 @@ straight-line code.
 
 -----
 
+## 🤔 libasynform or closure-form-utils?
+
+Both send the same forms; they differ in how you receive the answer.
+
+| | [libasynform](https://github.com/presentkim-pm/libasynform) | [closure-form-utils](https://github.com/presentkim-pm/closure-form-utils) |
+|---|---|---|
+| Style | `yield from $form->send($player)` inside `Await::f2c()` | a `Closure` per button or for the input |
+| Dependency | `sof3/await-generator` | none |
+| Forms | `ModalForm`, `SimpleForm`, `CustomForm` (any elements) | `BaseSelectForm` (buttons), `BaseInputForm` (one text input) |
+| Fits | multi-step flows: ask, check, ask again, then act | one menu whose buttons each do one thing |
+
+Pick libasynform when the plugin already uses await-generator or the flow has more than one form. Pick
+closure-form-utils for a simple menu in a plugin without await-generator. Both can live in one plugin.
+
+-----
+
 ## 📦 Installation
 
 ```sh
