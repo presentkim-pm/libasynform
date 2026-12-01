@@ -65,6 +65,32 @@ final class FormTest extends FormTestCase{
         self::assertNull($state->error);
     }
 
+    public function testQuittingWhileTheFormIsOpenResolvesNull() : void{
+        $player = $this->createPlayer();
+        $form = ModalForm::create("T", "C", "A", "B");
+        $state = $this->drive(fn() => $form->send($player));
+        self::assertCount(1, $this->disposeHooks($player));
+
+        $this->quit($player);
+
+        self::assertTrue($state->done);
+        self::assertNull($state->value);
+        self::assertNull($state->error);
+
+        $this->expectException(FormValidationException::class);
+        $form->handleResponse($player, true);
+    }
+
+    public function testAnsweringDetachesTheQuitHook() : void{
+        $player = $this->createPlayer();
+        $form = ModalForm::create("T", "C", "A", "B");
+        $state = $this->drive(fn() => $form->send($player));
+
+        $form->handleResponse($player, true);
+        self::assertTrue($state->value);
+        self::assertCount(0, $this->disposeHooks($player));
+    }
+
     public function testInvalidResponseRejectsAndIsAllowedToResend() : void{
         $player = $this->createPlayer();
         $form = ModalForm::create("T", "C", "A", "B");

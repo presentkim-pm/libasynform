@@ -9,6 +9,7 @@ use pocketmine\network\mcpe\protocol\ClientboundPacket;
 use pocketmine\network\mcpe\protocol\ModalFormRequestPacket;
 use pocketmine\network\mcpe\protocol\ServerSettingsResponsePacket;
 use pocketmine\player\Player;
+use pocketmine\utils\ObjectSet;
 use PHPUnit\Framework\TestCase;
 
 use function array_key_last;
@@ -39,10 +40,27 @@ abstract class FormTestCase extends TestCase{
             }
         );
 
+        //The stub skips the constructor, which normally creates the dispose hooks
+        (new \ReflectionProperty(NetworkSession::class, "disposeHooks"))->setValue($session, new ObjectSet());
+
         $player = (new \ReflectionClass(TestPlayer::class))->newInstanceWithoutConstructor();
         $property = new \ReflectionProperty(Player::class, 'networkSession');
         $property->setValue($player, $session);
         return $player;
+    }
+
+    /** @return ObjectSet<\Closure() : void> */
+    protected function disposeHooks(Player $player) : ObjectSet{
+        return (new \ReflectionProperty(NetworkSession::class, "disposeHooks"))->getValue($player->getNetworkSession());
+    }
+
+    /** Runs the dispose hooks like NetworkSession does when the player quits. */
+    protected function quit(Player $player) : void{
+        $hooks = $this->disposeHooks($player);
+        foreach($hooks as $hook){
+            $hook();
+        }
+        $hooks->clear();
     }
 
     /** Id of the form most recently sent as a normal form or as server settings. */

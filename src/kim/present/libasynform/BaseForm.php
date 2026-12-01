@@ -28,8 +28,10 @@ namespace kim\present\libasynform;
 
 use pocketmine\form\Form;
 use pocketmine\form\FormValidationException;
+use pocketmine\network\mcpe\NetworkSession;
 use pocketmine\network\mcpe\protocol\ServerSettingsResponsePacket;
 use pocketmine\player\Player;
+use pocketmine\utils\ObjectSet;
 use SOFe\AwaitGenerator\Await;
 
 use function in_array;
@@ -48,8 +50,9 @@ abstract class BaseForm implements Form{
      *
      * Keyed by the player object itself (not by spl_object_id(), which is reused once a player object is freed),
      * and weakly, so a player who quits without answering does not keep the generator's closures alive.
+     * The third closure detaches the quit hook from the player's network session, once it is attached.
      *
-     * @var \WeakMap<Player, array{\Closure, \Closure}>
+     * @var \WeakMap<Player, array{\Closure, \Closure, ?\Closure}>
      */
     private \WeakMap $promises;
 
@@ -83,8 +86,7 @@ abstract class BaseForm implements Form{
         if(!isset($this->promises[$player])){
             throw new FormValidationException("Received response from player who didn't receive the form");
         }
-        [$resolve, $reject] = $this->promises[$player];
-        unset($this->promises[$player]);
+        [$resolve, $reject] = $this->release($player);
 
         if($data === null){
             $resolve(null);
@@ -108,8 +110,8 @@ abstract class BaseForm implements Form{
      * Throws {@see FormValidationException} when the response is invalid, when the player is already viewing this form
      * or when the form could not be sent (e.g. the player is disconnected).
      *
-     * NOTE: If the player quits while the form is open the server never reports it, so the generator is never resumed.
-     * Combine with Await::race() and your own quit handling when that matters.
+     * When the player quits while the form is open, it resolves with null like a closed form.
+     * Check {@see Player::isConnected()} after a null answer if the difference matters.
      *
      * @phpstan-return \Generator<mixed, mixed, mixed, mixed>
      */
@@ -121,20 +123,64 @@ abstract class BaseForm implements Form{
             }
 
             //Register first, so a response that is handled while sending is never lost
-            $this->promises[$player] = [$resolve, $reject];
+            $this->promises[$player] = [$resolve, $reject, null];
             try{
                 $sent = $isServerSetting ? $this->sendAsServerSetting($player) : $this->sendAsForm($player);
             }catch(\Throwable $e){
-                unset($this->promises[$player]);
+                $this->release($player);
                 $reject($e);
                 return;
             }
 
             if(!$sent){
-                unset($this->promises[$player]);
+                $this->release($player);
                 $reject(new FormValidationException("Form was not sent to the player"));
+                return;
+            }
+
+            //The server never reports a form whose player quits, so listen to the session disposal instead
+            if(isset($this->promises[$player])){
+                $this->attachQuitHook($player);
             }
         });
+    }
+
+    /** Resolves the pending promise with null when the player's network session is disposed (the player quits). */
+    private function attachQuitHook(Player $player) : void{
+        /** @var ObjectSet<\Closure() : void> $hooks */
+        $hooks = \Closure::bind( //HACK: Closure bind hack to access inaccessible members
+            closure: fn() : ObjectSet => $this->disposeHooks,
+            newThis: $player->getNetworkSession(),
+            newScope: NetworkSession::class
+        )();
+
+        $playerRef = \WeakReference::create($player);
+        $onQuit = function() use ($playerRef) : void{
+            $player = $playerRef->get();
+            if($player !== null && isset($this->promises[$player])){
+                [$resolve] = $this->release($player);
+                $resolve(null);
+            }
+        };
+        $hooks->add($onQuit);
+
+        $promise = $this->promises[$player];
+        $promise[2] = static fn() => $hooks->remove($onQuit);
+        $this->promises[$player] = $promise;
+    }
+
+    /**
+     * Removes the pending promise of the player and detaches its quit hook.
+     *
+     * @return array{\Closure, \Closure, ?\Closure}
+     */
+    private function release(Player $player) : array{
+        $promise = $this->promises[$player];
+        unset($this->promises[$player]);
+        if($promise[2] !== null){
+            ($promise[2])();
+        }
+        return $promise;
     }
 
     private function sendAsForm(Player $player) : bool{
