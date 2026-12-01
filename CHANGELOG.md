@@ -1,5 +1,11 @@
 # Changelog
 
+## 2.0.1 (2026-12-01)
+
+### 🐛 Fixes
+- A player who quit while a form was open left the generator waiting on `send()` forever. `send()` now resolves with
+  `null` (like a closed form) when the player's network session is disposed, so the code after it always runs.
+
 ## 2.0.0 (2026-11-27)
 
 The Poggit virion version for the original [pmmp/PocketMine-MP](https://github.com/pmmp/PocketMine-MP) 5.x is kept on the

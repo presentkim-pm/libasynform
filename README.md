@@ -39,7 +39,7 @@ straight-line code.
 - **Linear** : `$answer = yield from $form->send($player)`, no callbacks, no `Form` subclass per menu
 - **Typed answers** : `ModalForm` gives `bool`, `SimpleForm` the button index, `CustomForm` an array keyed by your labels
 - **Validated** : a response that does not fit the form rejects the generator with `FormValidationException`
-- **Safe** : sending to a disconnected player rejects instead of hanging, a form cannot be answered twice
+- **Safe** : sending to a disconnected player rejects instead of hanging, a player who quits resolves with `null`, a form cannot be answered twice
 - **Tested** : on PHP 8.4 / 8.5 against the real `Player::sendForm()` / `Player::onFormSubmit()`
 
 -----
@@ -166,9 +166,8 @@ try{
 }
 ```
 
-The server does not tell a form when its player quits, so a generator waiting for a player who disconnects is never
-resumed (it is released once the player object is freed). Race the form against your own quit signal with
-`Await::race()` if you need to clean up.
+When the player quits while the form is open, `send()` resolves with `null` like a closed form, so code waiting on
+the answer always finishes. Check `$player->isConnected()` after a `null` answer if you need to tell the two apart.
 
 </details>
 
